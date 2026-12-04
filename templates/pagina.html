@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disponibilità magazzini</title>
+<style>
+/* Tema rosso mattone, dal simbolo Agrochem */
+:root {
+  --bg: #f6f4f2; --surface: #ffffff; --surface-2: #faf8f6; --border: #ebe5e0; --border-2: #d9cfc8;
+  --text: #231a17; --text-2: #5c4f49; --muted: #a89c95;
+  --accent: #a8322a; --accent-soft: #f7e6e3; --neg: #9f1d16; --neg-bg: #fde3df;
+  --head-1: #7d241d; --head-1-text: #ffffff; --head-2: #f4ebe7; --head-2-text: #5a3a33;
+  --tot: #fbf1ee; --tot-head: #a8322a;
+  --z1: #2a78d6; --z2: #eb6834; --z3: #1baf7a; --z4: #eda100;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161211; --surface: #1f1917; --surface-2: #261f1c; --border: #362c28; --border-2: #463a35;
+    --text: #f1ebe8; --text-2: #c4b6af; --muted: #7a6c66;
+    --accent: #e0675c; --accent-soft: #3d1d1a; --neg: #ff8a80; --neg-bg: #4a1b17;
+    --head-1: #4a1612; --head-1-text: #f6ecea; --head-2: #2b2220; --head-2-text: #d2c2bb;
+    --tot: #2e1d1a; --tot-head: #a8322a;
+    --z1: #3987e5; --z2: #d95926; --z3: #199e70; --z4: #c98500;
+  }
+}
+* { box-sizing: border-box; }
+body { overflow-wrap: anywhere; margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.45 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 22px 16px 48px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between; }
+h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
+.marchio { display: flex; align-items: center; gap: 14px; }
+.logo { width: 64px; height: 64px; border-radius: 12px; flex: none; box-shadow: 0 1px 3px rgba(60, 20, 15, .18); }
+.agg-box { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.agg { display: flex; align-items: center; gap: 10px; color: var(--text-2); font-size: 13px; }
+/* max-width: un avviso lungo va a capo invece di allargare il riquadro e spingerlo sotto il titolo */
+.avviso { max-width: 330px; margin: -2px 0 0; color: var(--neg); font-size: 10px; font-weight: 600; text-align: right; }
+@media (max-width: 640px) { .agg-box { align-items: flex-start; } .avviso { text-align: left; } }
+/* "Ricarica" e "Carica Excel": stessa dimensione */
+.agg button { font: inherit; font-size: 13px; width: 132px; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border-2);
+  background: var(--surface); color: var(--text); cursor: pointer; text-align: center; }
+.agg button:hover { border-color: var(--accent); color: var(--accent); }
+.agg-box button.carica { font: inherit; font-size: 13px; width: 132px; padding: 6px 12px; border-radius: 6px;
+  border: 1px solid var(--border-2); background: var(--surface); color: var(--text); cursor: pointer; text-align: center; }
+.agg-box button.carica:hover { border-color: var(--accent); color: var(--accent); }
+.carica-riga { display: flex; align-items: center; gap: 10px; }
+.carica-riga[hidden] { display: none; }
+.carica-riga button { flex: none; }
+.dove { max-width: 240px; color: var(--muted); font-size: 10.5px; font-style: italic; line-height: 1.3; text-align: right; }
+@media (max-width: 640px) { .dove { text-align: left; } }
+.nota { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+nav.tabs { scrollbar-width: none; display: flex; gap: 4px; margin: 20px 0 14px; border-bottom: 1px solid var(--border-2); overflow-x: auto; }
+nav.tabs button { font: inherit; background: none; border: 0; padding: 9px 14px; color: var(--text-2);
+  border-bottom: 3px solid transparent; cursor: pointer; white-space: nowrap; }
+nav.tabs button:hover { color: var(--text); }
+/* le due tab principali in grassetto anche quando non sono selezionate */
+nav.tabs button[data-vista="disp"], nav.tabs button[data-vista="agenti"] { font-weight: 600; }
+nav.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.filtri { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin-bottom: 16px; }
+.filtri input[type=search], .filtri select { font: inherit; padding: 7px 10px; border-radius: 6px;
+  border: 1px solid var(--border-2); background: var(--surface); color: var(--text); min-width: 200px; }
+.filtri input[type=search]:focus, .filtri select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+.seg { display: inline-flex; border: 1px solid var(--border-2); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
+.seg button { font: inherit; font-size: 13.5px; padding: 6px 12px; border: 0; background: var(--surface);
+  color: var(--text-2); cursor: pointer; border-right: 1px solid var(--border); }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { background: var(--accent-soft); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+label.chk { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); font-size: 13.5px; cursor: pointer; }
+label.chk input { accent-color: var(--accent); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 14px;
+  overflow-x: auto; box-shadow: 0 1px 2px rgba(60, 20, 15, .06); }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border); }
+th { background: var(--head-2); color: var(--head-2-text); font-weight: 600; font-size: 12px; letter-spacing: .04em; }
+th:first-child, td:first-child { text-align: left; }
+tbody tr:last-child td { border-bottom: 0; }
+.zero { color: var(--muted); }
+.neg { color: var(--neg); font-weight: 600; }
+td.neg, .mini dd.neg { background: var(--neg-bg) !important; }
+/* tabella disponibile: un'unica intestazione raggruppata per zona */
+table.disp th.zona { background: var(--head-1); color: var(--head-1-text); text-align: center; font-size: 12.5px;
+  letter-spacing: .08em; border-bottom: 3px solid var(--zc); border-left: 1px solid rgba(255,255,255,.14); }
+table.disp th.prod-h { background: var(--head-1); color: var(--head-1-text); vertical-align: bottom; }
+table.disp th.inizio, table.disp td.inizio { border-left: 1px solid var(--border-2); }
+table.disp th.tot-h { background: var(--tot-head); color: #fff; vertical-align: bottom; }
+table.disp td.prod { font-weight: 650; min-width: 200px; }
+table.disp td.tot { font-weight: 700; background: var(--tot); }
+table.disp tbody tr.riga:hover td { background: var(--surface-2); }
+table.disp tbody tr.riga:hover td.tot { background: var(--tot); }
+table.disp tr.riga.con-det td { border-top: 2px solid var(--border-2); }
+tr.det td { font-size: 13px; color: var(--text-2); padding-top: 5px; padding-bottom: 5px; background: var(--surface-2); }
+tr.det td:first-child { padding-left: 28px; }
+tr.det td.tot { font-weight: 600; }
+tr.det td.neg { color: var(--neg); }
+tr.det td.zero { color: transparent; }
+tr.dep td { font-size: 12.5px; color: var(--text-2); text-align: left; background: var(--surface-2); padding: 4px 12px 8px 28px; white-space: normal; }
+.mini-lista { display: none; }
+.mini { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; overflow: hidden; }
+.mini h3 { margin: 0; padding: 10px 12px; display: flex; justify-content: space-between; gap: 12px;
+  font-size: 15px; background: var(--head-1); color: var(--head-1-text); }
+.mini h3 span { font-variant-numeric: tabular-nums; }
+.mini dl { margin: 0; padding: 8px 12px 10px; display: grid; grid-template-columns: 1fr auto; gap: 5px 12px;
+  font-variant-numeric: tabular-nums; }
+.mini dt { color: var(--text-2); }
+.mini dt small { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--zc); margin-right: 8px; }
+.mini dd { margin: 0; text-align: right; font-weight: 600; }
+.mini .det { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+.mini-dettaglio { border-top: 1px solid var(--border); background: var(--surface-2); padding: 6px 12px 10px; }
+.mini-riga { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 5px 0; font-size: 13.5px;
+  font-variant-numeric: tabular-nums; border-bottom: 1px dashed var(--border); }
+.mini-riga:last-child { border-bottom: 0; }
+.mini-riga span { color: var(--text-2); }
+.mini-riga b { text-align: right; font-weight: 600; }
+.mini-riga b.neg { background: var(--neg-bg); }
+.mini-riga small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.vuoto { color: var(--text-2); padding: 24px; text-align: center; }
+.lista td:first-child { font-weight: 600; }
+.lista .sx { text-align: left; }
+.grafico { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 12px 4px; position: relative; }
+.legenda { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-2); padding: 0 4px 8px; }
+.legenda span::before { content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px;
+  background: var(--c); vertical-align: middle; margin-right: 6px; }
+svg text { fill: var(--muted); font-size: 11px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 9px; font-size: 12.5px; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; }
+.tip b { display: block; margin-bottom: 2px; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--c); }
+.confronto { margin-top: 16px; }
+[hidden] { display: none !important; }
+@media (max-width: 640px) {
+  h1 { font-size: 20px; }
+  .logo { width: 52px; height: 52px; }
+  th, td { padding: 6px 8px; }
+  .filtri input[type=search], .filtri select { min-width: 0; width: 100%; }
+  .card.tabella-disp { display: none; }
+  /* elenchi (in arrivo, venduto): ogni riga diventa una scheda "etichetta  valore" */
+  .lista table, .lista tbody, .lista tr, .lista td { display: block; }
+  .lista thead { display: none; }
+  .lista tr { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .lista tr:last-child { border-bottom: 0; }
+  .lista td { border: 0; padding: 2px 0; text-align: right; }
+  .lista td.sx { text-align: right; }
+  .lista td.prod-l { font-size: 15px; padding-bottom: 4px; text-align: left; }
+  .lista td[data-l]::before { content: attr(data-l); float: left; margin-right: 12px; color: var(--text-2); font-weight: 400; }
+  .lista td.zero { color: var(--muted); }
+  .mini-lista { display: block; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="marchio">
+      <img class="logo" src="__LOGO__" alt="Agrochem" width="64" height="64">
+      <div>
+        <h1 id="titolo">Disponibilità merce</h1>
+        <p class="nota" id="fonte"></p>
+      </div>
+    </div>
+    <div class="agg-box">
+      <div class="agg">
+        <span id="generato"></span>
+        <button type="button" id="ricarica" title="Ricontrolla l'Excel della logistica e mostra i dati più recenti">↻ Ricarica</button>
+      </div>
+      <p class="avviso" id="avviso" role="status" hidden></p>
+      <div class="carica-riga" id="carica-riga" hidden>
+        <span class="dove"></span>
+        <button type="button" class="carica" id="carica" title="Scegli l'Excel della logistica e pubblicalo">⬆ Carica Excel</button>
+      </div>
+    </div>
+  </header>
+  <p class="nota" id="nota-aggiorna">Per leggere l'ultima versione del file della logistica: doppio clic su <b>Aggiorna disponibilità</b> nella cartella condivisa.</p>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-vista="disp" aria-selected="true">Disponibile</button>
+    <button role="tab" data-vista="arr" aria-selected="false">Merce in arrivo</button>
+    <button role="tab" data-vista="ven" aria-selected="false">Venduto da evadere</button>
+    <button role="tab" data-vista="sto" aria-selected="false">Storico</button>
+    <button role="tab" data-vista="agenti" aria-selected="false" id="tab-agenti" hidden title="Decidi quale percentuale della disponibilità vedono gli agenti">Percentuali agenti</button>
+  </nav>
+
+  <div class="filtri" id="filtri">
+    <input type="search" id="cerca" placeholder="Cerca: kcl, urea, solfato…" aria-label="Cerca prodotti, separati da virgola" title="Più prodotti separati da virgola, es. kcl, urea, solfato">
+    <div class="seg" id="zone" role="group" aria-label="Zona"></div>
+    <label class="chk" data-solo="disp"><input type="checkbox" id="dettaglio"> Dettaglio tipo e imballo</label>
+    <select id="prodotto-sto" data-solo="sto" aria-label="Prodotto"></select>
+  </div>
+
+  <main id="vista"></main>
+</div>
+
+<script>
+const DATI = /*__DATI__*/null;
+
+// Formato internazionale scelto dall'utente: virgola per le migliaia, punto per i decimali (1,782.5)
+const fmt0 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+const fmt1 = new Intl.NumberFormat("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const num = (v, dec) => {
+  const r = Math.abs(v) < 0.05 ? 0 : v;
+  const cls = r < 0 ? "neg" : r === 0 ? "zero" : "";
+  return `<td class="${cls}">${(dec ? fmt1 : fmt0).format(r)}</td>`;
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const NOME = Object.fromEntries(DATI.prodotti.map(p => [p.id, p.nome]));
+const ORD = Object.fromEntries(DATI.prodotti.map((p, i) => [p.id, i]));
+const COLORI = ["--z1", "--z2", "--z3", "--z4"];
+
+const stato = { vista: "disp", zona: null, cerca: "", dettaglio: false, prodSto: null };
+// la pagina degli agenti ricorda i suoi filtri a parte e mostra solo il disponibile
+const CHIAVE_FILTRI = DATI.agenti ? "dispon-agenti-filtri" : "dispon-filtri";
+try { Object.assign(stato, JSON.parse(localStorage.getItem(CHIAVE_FILTRI) || "{}"), { cerca: "" }); } catch (e) {}
+if (DATI.agenti || stato.vista === "agenti") stato.vista = "disp";
+if (DATI.agenti && !DATI.dettaglio) stato.dettaglio = false;  // agli agenti per ora niente tipo/imballo
+const salva = () => { try { localStorage.setItem(CHIAVE_FILTRI, JSON.stringify(stato)); } catch (e) {} };
+
+// Titolo: quando la logistica ha salvato l'Excel. La data scritta nel foglio (cella "AL:")
+// resta nel sottotitolo: a volte non viene aggiornata insieme alle quantità.
+const salvato = DATI.live || DATI.versione_excel;
+document.getElementById("titolo").textContent = `Disponibilità merce al ${salvato ? DATI.generato : DATI.data}`;
+document.getElementById("fonte").textContent = `Dal foglio ${DATI.foglio} del file della logistica`
+  + (salvato ? ` (data nel foglio: ${DATI.data})` : "") + " · valori in ton";
+// "generato" è l'ora di salvataggio dell'Excel, sia letto direttamente sia pubblicato online
+// (i dati.json più vecchi, senza versione_excel, riportavano l'ora di pubblicazione)
+document.getElementById("generato").textContent = (DATI.live || DATI.versione_excel) ? `Excel salvato sul server il ${DATI.generato}`
+  : DATI.online ? `Dati pubblicati il ${DATI.generato}` : `Aggiornata il ${DATI.generato}`;
+if (DATI.online) document.getElementById("nota-aggiorna").hidden = true;
+if (DATI.agenti) {  // pagina degli agenti: solo il disponibile, niente pulsanti né fonte
+  document.getElementById("fonte").textContent = "Valori in ton";
+  document.querySelector(".agg-box").hidden = true;
+  document.querySelector("nav.tabs").hidden = true;
+  // senza le tab i filtri finirebbero attaccati al logo: lo stesso spazio che lasciano le tab
+  document.getElementById("filtri").style.marginTop = "22px";
+  if (!DATI.dettaglio) {  // via data-solo, altrimenti disegna() la rimostrerebbe
+    const l = document.getElementById("dettaglio").closest("label");
+    l.removeAttribute("data-solo");
+    l.hidden = true;
+  }
+}
+if (DATI.avviso) {  // es. "Ricarica" premuto da chi non può raggiungere l'Excel
+  const av = document.getElementById("avviso");
+  av.textContent = DATI.avviso;
+  av.hidden = false;
+}
+// Nell'app Streamlit la pagina sta in un riquadro: "Ricarica" preme il pulsante (nascosto)
+// dell'app, che ricontrolla l'Excel. Fuori dall'app ricarica semplicemente il file.
+document.getElementById("ricarica").onclick = () => {
+  try {
+    const b = window.parent !== window && window.parent.document.querySelector(".st-key-ricarica button");
+    if (b) { b.click(); return; }
+  } catch (e) {}
+  location.reload();
+};
+// "Carica Excel" (solo per chi è autorizzato): apre la scelta file del caricatore nascosto dell'app
+const caricaInput = () => {
+  try { return window.parent !== window && window.parent.document.querySelector(".st-key-carica input[type=file]"); }
+  catch (e) { return null; }
+};
+if (DATI.puo_caricare && window.parent !== window) {
+  const bc = document.getElementById("carica");
+  document.getElementById("carica-riga").hidden = false;
+  bc.onclick = () => { const i = caricaInput(); if (i) i.click(); else alert("Caricamento non disponibile: ricaricare la pagina."); };
+}
+
+// --- filtri -------------------------------------------------------------------------
+const zoneEl = document.getElementById("zone");
+const zoneUsate = DATI.zone.filter(z => DATI.colonne.some(c => c.zona === z));
+if (stato.zona && !zoneUsate.includes(stato.zona)) stato.zona = null;
+zoneEl.innerHTML = [`<button data-z="">Tutte</button>`, ...zoneUsate.map(z => `<button data-z="${esc(z)}">${esc(z)}</button>`)].join("");
+zoneEl.onclick = e => { const b = e.target.closest("button"); if (!b) return; stato.zona = b.dataset.z || null; disegna(); };
+document.getElementById("cerca").oninput = e => { stato.cerca = e.target.value.trim().toLowerCase(); disegna(); };
+document.getElementById("dettaglio").onchange = e => { stato.dettaglio = e.target.checked; disegna(); };
+document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => { stato.vista = b.dataset.vista; disegna(); });
+// "Percentuali agenti" (solo nell'app interna): la modifica la fa l'app, premendo il suo pulsante nascosto
+const pulsanteAgenti = () => {
+  try { return window.parent !== window && window.parent.document.querySelector(".st-key-agenti button"); }
+  catch (e) { return null; }
+};
+if (DATI.puo_percentuali && !DATI.agenti && window.parent !== window) {
+  const t = document.getElementById("tab-agenti");
+  t.hidden = false;
+  t.onclick = () => { const b = pulsanteAgenti(); if (b) b.click(); else alert("Non disponibile: ricaricare la pagina."); };
+}
+const selSto = document.getElementById("prodotto-sto");
+const prodSto = DATI.prodotti.filter(p => DATI.storico.some(s => s.p === p.id));
+selSto.innerHTML = prodSto.map(p => `<option value="${esc(p.id)}">${esc(p.nome)}</option>`).join("");
+if (!prodSto.some(p => p.id === stato.prodSto)) stato.prodSto = prodSto[0]?.id;
+selSto.onchange = e => { stato.prodSto = e.target.value; disegna(); };
+
+// Ricerca: più parole separate da virgola valgono come "oppure" (es. "kcl, urea, solfato")
+const termini = () => stato.cerca.split(/[,;]+/).map(t => t.trim()).filter(Boolean);
+const nomeCorrisponde = p => termini().some(t => NOME[p].toLowerCase().includes(t) || p.toLowerCase().includes(t));
+const passa = r => (!stato.zona || r.z === stato.zona) && (!termini().length || nomeCorrisponde(r.p));
+
+// --- vista: disponibile, un'unica tabella con intestazione raggruppata per zona ---------------
+function vistaDisponibile() {
+  const cols = DATI.colonne.filter(c => !stato.zona || c.zona === stato.zona);
+  const coloreZona = z => `var(${COLORI[DATI.zone.indexOf(z)] || "--z1"})`;
+  const gruppi = [];  // zone consecutive: [{zona, cols}]
+  for (const c of cols) {
+    if (gruppi.length && gruppi[gruppi.length - 1].zona === c.zona) gruppi[gruppi.length - 1].cols.push(c);
+    else gruppi.push({ zona: c.zona, cols: [c] });
+  }
+  const inizio = new Set(gruppi.map(g => g.cols[0].id));
+  const perProd = new Map();
+  for (const r of DATI.righe) if (passa(r)) {
+    if (!perProd.has(r.p)) perProd.set(r.p, []);
+    perProd.get(r.p).push(r);
+  }
+  // un prodotto oggi a zero compare solo se lo si cerca esplicitamente (con tutti zeri)
+  const cercati = termini().length > 0;
+  const prodotti = DATI.prodotti.map(p => p.id).filter(p => perProd.has(p) || (cercati && nomeCorrisponde(p)));
+  const somma = (rr, col) => rr.filter(r => r.c === col).reduce((s, r) => s + r.disp, 0);
+  const cella = (v, c, dec) => {
+    const r = Math.abs(v) < 0.05 ? 0 : v;
+    const cls = [inizio.has(c.id) ? "inizio" : "", r < 0 ? "neg" : r === 0 ? "zero" : ""].join(" ").trim();
+    return `<td class="${cls}">${(dec ? fmt1 : fmt0).format(r)}</td>`;
+  };
+  const totale = (v, dec) => {
+    const r = Math.abs(v) < 0.05 ? 0 : v;
+    return `<td class="tot${r < 0 ? " neg" : ""}">${(dec ? fmt1 : fmt0).format(r)}</td>`;
+  };
+
+  let righe = "", mini = "";
+  for (const p of prodotti) {
+    const rr = perProd.get(p) || [];
+    const tot = rr.reduce((s, r) => s + r.disp, 0);
+    if (!cercati && !rr.some(r => Math.abs(r.disp) >= 0.05)) continue;
+    righe += `<tr class="riga${stato.dettaglio ? " con-det" : ""}"><td class="prod">${esc(NOME[p])}</td>${cols.map(c => cella(somma(rr, c.id), c)).join("")}${totale(tot)}</tr>`;
+    let dep = "", miniDet = "";
+    if (stato.dettaglio) {
+      const chiavi = [...new Set([...rr].sort((a, b) => a.k - b.k).map(r => r.t + "\u0001" + r.i))];
+      for (const k of chiavi) {
+        const [t, i] = k.split("\u0001");
+        const sub = rr.filter(r => r.t === t && r.i === i);
+        if (sub.every(r => Math.abs(r.disp) < 0.05)) continue;
+        const subTot = sub.reduce((s, r) => s + r.disp, 0);
+        righe += `<tr class="det"><td>${esc(t)} · ${esc(i)}</td>${cols.map(c => cella(somma(sub, c.id), c, true)).join("")}${totale(subTot, true)}</tr>`;
+        // stessa riga per la scheda del telefono: totale + in piccolo dove si trova
+        const dove = cols.map(c => [c.label, somma(sub, c.id)]).filter(([, v]) => Math.abs(v) >= 0.05)
+          .map(([l, v]) => `${esc(l)} ${fmt1.format(v)}`).join(" · ");
+        miniDet += `<div class="mini-riga"><span>${esc(t)} · ${esc(i)}</span><b${subTot < -0.05 ? ' class="neg"' : ""}>${fmt1.format(subTot)}</b><small>${dove}</small></div>`;
+      }
+      const gruppo = cols.find(c => c.dettaglio);
+      if (gruppo) {
+        const perDep = {};
+        rr.filter(r => r.c === gruppo.id).forEach(r => perDep[r.m] = (perDep[r.m] || 0) + r.disp);
+        const voci = Object.entries(perDep).filter(([, v]) => Math.abs(v) >= 0.05).map(([m, v]) => `${esc(m)} ${fmt1.format(v)}`);
+        if (voci.length) {
+          dep = `${esc(gruppo.label)}: ${voci.join(" · ")}`;
+          righe += `<tr class="dep"><td colspan="${cols.length + 2}">${dep}</td></tr>`;
+        }
+      }
+    }
+    const voci = cols.map(c => [c, somma(rr, c.id)]).filter(([, v]) => Math.abs(v) >= 0.05);
+    mini += `<div class="mini"><h3>${esc(NOME[p])}<span>${fmt0.format(Math.abs(tot) < 0.05 ? 0 : tot)} t</span></h3>` +
+      (voci.length ? `<dl>${voci.map(([c, v]) => `<dt><small style="--zc:${coloreZona(c.zona)}"></small>${esc(c.label)}</dt><dd${v < 0 ? ' class="neg"' : ""}>${fmt0.format(v)}</dd>`).join("")}${dep ? `<div class="det">${dep}</div>` : ""}</dl>` : "") +
+      (miniDet ? `<div class="mini-dettaglio">${miniDet}</div>` : "") + `</div>`;
+  }
+  if (!righe) return `<div class="vuoto">Nessun prodotto con questi filtri.</div>`;
+  // colonne già per città (pagina agenti): un'unica riga d'intestazione, senza ripetere il nome
+  const soloZone = cols.every(c => c.label === c.zona);
+  const rs = soloZone ? "" : ` rowspan="2"`;
+  const testa1 = `<tr><th${rs} class="prod-h">PRODOTTO</th>${gruppi.map(g => `<th class="zona${soloZone ? " inizio" : ""}" colspan="${g.cols.length}" style="--zc:${coloreZona(g.zona)}">${esc(g.zona.toUpperCase())}</th>`).join("")}<th${rs} class="tot-h">TOTALE</th></tr>`;
+  const testa2 = soloZone ? "" : `<tr>${cols.map(c => `<th${inizio.has(c.id) ? ' class="inizio"' : ""} title="${esc(c.dettaglio ? c.dettaglio.join(", ") : c.zona)}">${esc(c.label)}</th>`).join("")}</tr>`;
+  return `<div class="card tabella-disp"><table class="disp"><thead>${testa1}${testa2}</thead><tbody>${righe}</tbody></table></div><div class="mini-lista">${mini}</div>`;
+}
+
+// --- viste a elenco -----------------------------------------------------------------------
+function elenco(campi, intest, filtro, nota) {
+  const rr = DATI.righe.filter(r => passa(r) && filtro(r))
+    .sort((a, b) => ORD[a.p] - ORD[b.p] || a.t.localeCompare(b.t) || a.i.localeCompare(b.i));
+  if (!rr.length) return `<div class="vuoto">Niente da mostrare con questi filtri.</div>`;
+  // data-l = etichetta della colonna, usata sul telefono dove ogni riga diventa una scheda
+  const testo = (l, v) => `<td class="sx" data-l="${l}">${esc(v)}</td>`;
+  const righe = rr.map(r => `<tr><td class="sx prod-l">${esc(NOME[r.p])}</td>${testo("Tipo", r.t)}${testo("Imballo", r.i)}${testo("Magazzino", r.m)}` +
+    `${campi.map((f, k) => num(f(r), true).replace("<td", `<td data-l="${intest[k].charAt(0) + intest[k].slice(1).toLowerCase()}"`)).join("")}</tr>`).join("");
+  return `<p class="nota" style="margin:0 0 10px">${nota}</p><div class="card lista"><table><thead><tr><th>PRODOTTO</th><th class="sx">TIPO</th><th class="sx">IMBALLO</th><th class="sx">MAGAZZINO</th>${intest.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${righe}</tbody></table></div>`;
+}
+
+// --- vista: storico ---------------------------------------------------------------------
+function vistaStorico() {
+  const p = stato.prodSto;
+  const zone = stato.zona ? [stato.zona] : DATI.zone;
+  const date = [...new Set(DATI.storico.map(s => s.d))].sort();
+  const valore = {};
+  for (const s of DATI.storico) if (s.p === p && zone.includes(s.z)) valore[s.d + "|" + s.z] = s.v;
+  const serie = zone.filter(z => date.some(d => valore[d + "|" + z]))
+    .map(z => ({ z, col: COLORI[DATI.zone.indexOf(z)] || "--z1", pts: date.map(d => valore[d + "|" + z] || 0) }));
+  if (!serie.length) return `<div class="vuoto">Nessuno storico per questo prodotto.</div>`;
+
+  // larghezza del disegno = larghezza dello schermo, così le scritte restano leggibili anche sul telefono
+  const W = Math.max(320, Math.min(1000, document.getElementById("vista").clientWidth - 26));
+  const H = W < 600 ? 240 : 320, L = 52, R = 12, T = 12, B = 28;
+  const max = Math.max(1, ...serie.flatMap(s => s.pts)), min = Math.min(0, ...serie.flatMap(s => s.pts));
+  const passo = 10 ** Math.floor(Math.log10((max - min) / 4 || 1)), tick = Math.ceil((max - min) / 4 / passo) * passo;
+  const y0 = Math.floor(min / tick) * tick, y1 = Math.ceil(max / tick) * tick;
+  // asse x proporzionale al calendario (i fogli non sono tutti i giorni)
+  const ms = date.map(d => Date.parse(d)), t0 = ms[0], t1 = ms[ms.length - 1];
+  const x = i => L + (t1 === t0 ? 0 : (ms[i] - t0) * (W - L - R) / (t1 - t0));
+  const y = v => T + (y1 - v) * (H - T - B) / (y1 - y0 || 1);
+  let g = "";
+  for (let v = y0; v <= y1 + 1e-9; v += tick)
+    g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)" stroke-width="1"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${fmt0.format(v)}</text>`;
+  const NOMI_MESI = ["gen","feb","mar","apr","mag","giu","lug","ago","set","ott","nov","dic"];
+  const inizio = new Date(t0);
+  for (let a = inizio.getUTCFullYear(), m = inizio.getUTCMonth() + 1; Date.UTC(a, m, 1) <= t1; m++) {
+    const px = L + (Date.UTC(a, m, 1) - t0) * (W - L - R) / (t1 - t0 || 1);
+    g += `<line x1="${px}" x2="${px}" y1="${H - B}" y2="${H - B + 4}" stroke="var(--border)"/><text x="${px + 3}" y="${H - 8}">${NOMI_MESI[((m % 12) + 12) % 12]}</text>`;
+  }
+  const linee = serie.map(s => `<polyline fill="none" stroke="var(${s.col})" stroke-width="2" stroke-linejoin="round" points="${s.pts.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/>`).join("");
+  const leg = serie.map(s => `<span style="--c:var(${s.col})">${esc(s.z)}</span>`).join("");
+  const opt = (sel) => date.map(d => `<option value="${d}"${d === sel ? " selected" : ""}>${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}</option>`).join("");
+  const da = stato.da && date.includes(stato.da) ? stato.da : date[Math.max(0, date.length - 6)];
+  const a = stato.a && date.includes(stato.a) ? stato.a : date[date.length - 1];
+  const conf = serie.map(s => { const v1 = valore[da + "|" + s.z] || 0, v2 = valore[a + "|" + s.z] || 0;
+    return `<tr><td>${esc(s.z)}</td>${num(v1)}${num(v2)}${num(v2 - v1)}</tr>`; }).join("");
+  setTimeout(() => attivaHover(date, serie, x, y, W), 0);
+  return `<div class="grafico"><div class="legenda">${leg}</div>
+    <svg id="svg" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Disponibile nel tempo per zona">${g}${linee}
+      <line id="cursore" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>
+      ${serie.map((s, k) => `<circle id="pt${k}" r="4.5" fill="var(${s.col})" stroke="var(--surface)" stroke-width="2" visibility="hidden"/>`).join("")}
+      <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" id="area"/></svg>
+    <div class="tip" id="tip"></div></div>
+    <div class="confronto"><div class="filtri">Confronta il <select id="da">${opt(da)}</select> con il <select id="a">${opt(a)}</select></div>
+    <div class="card"><table><thead><tr><th>ZONA</th><th>${da.slice(8)}/${da.slice(5, 7)}</th><th>${a.slice(8)}/${a.slice(5, 7)}</th><th>VARIAZIONE</th></tr></thead><tbody>${conf}</tbody></table></div></div>`;
+}
+
+function attivaHover(date, serie, x, y, W) {
+  const svg = document.getElementById("svg"), tip = document.getElementById("tip"), cur = document.getElementById("cursore");
+  document.getElementById("da").onchange = e => { stato.da = e.target.value; disegna(); };
+  document.getElementById("a").onchange = e => { stato.a = e.target.value; disegna(); };
+  const nascondi = () => { tip.style.display = "none"; cur.setAttribute("visibility", "hidden"); serie.forEach((_, k) => document.getElementById("pt" + k).setAttribute("visibility", "hidden")); };
+  svg.addEventListener("pointerleave", nascondi);
+  svg.addEventListener("pointermove", e => {
+    const b = svg.getBoundingClientRect(), sx = (e.clientX - b.left) * W / b.width;
+    let i = 0, best = Infinity;
+    date.forEach((_, j) => { const d = Math.abs(x(j) - sx); if (d < best) { best = d; i = j; } });
+    cur.setAttribute("x1", x(i)); cur.setAttribute("x2", x(i)); cur.setAttribute("visibility", "visible");
+    serie.forEach((s, k) => { const c = document.getElementById("pt" + k); c.setAttribute("cx", x(i)); c.setAttribute("cy", y(s.pts[i])); c.setAttribute("visibility", "visible"); });
+    const d = date[i];
+    tip.innerHTML = `<b>${d.slice(8)}/${d.slice(5, 7)}/${d.slice(0, 4)}</b>` + serie.map(s => `<div style="--c:var(${s.col})"><i></i>${esc(s.z)}: ${fmt0.format(s.pts[i])} t</div>`).join("");
+    tip.style.display = "block";
+    const px = x(i) * b.width / W, box = svg.parentElement.getBoundingClientRect();
+    tip.style.left = Math.min(px + 24, box.width - tip.offsetWidth - 8) + "px";
+    tip.style.top = "40px";
+  });
+}
+
+// --- disegno ------------------------------------------------------------------------------
+function disegna() {
+  salva();
+  document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-selected", b.dataset.vista === stato.vista));
+  zoneEl.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", (b.dataset.z || null) === stato.zona));
+  document.querySelectorAll("[data-solo]").forEach(el => el.hidden = el.dataset.solo !== stato.vista);
+  document.getElementById("cerca").hidden = stato.vista === "sto";
+  document.getElementById("dettaglio").checked = stato.dettaglio;
+  selSto.value = stato.prodSto;
+  const v = document.getElementById("vista");
+  if (stato.vista === "disp") v.innerHTML = vistaDisponibile();
+  else if (stato.vista === "arr") v.innerHTML = elenco([r => r.arr], ["IN ARRIVO"], r => Math.abs(r.arr) >= 0.05,
+    "Merce ordinata ma non ancora entrata in magazzino (già compresa nel disponibile).");
+  else if (stato.vista === "ven") v.innerHTML = elenco([r => r.ven, r => r.ev, r => r.ven - r.ev], ["VENDUTO", "GIÀ EVASO", "DA EVADERE"],
+    r => Math.abs(r.ven - r.ev) >= 0.05,
+    `Ordini dei clienti ancora aperti al ${DATI.data}, qualunque sia il giorno in cui sono stati presi. ` +
+    "Venduto = quantità ordinata; già evaso = parte già caricata (la registrano solo Oristano e Savona); " +
+    "da evadere = ancora da caricare, già tolta dal disponibile.");
+  else v.innerHTML = vistaStorico();
+}
+disegna();
+</script>
+</body>
+</html>
