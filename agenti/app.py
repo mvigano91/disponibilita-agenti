@@ -30,6 +30,29 @@ QUI = Path(__file__).resolve().parent
 RADICE = QUI.parent
 sys.path.insert(0, str(RADICE))  # per importare src/ anche quando si avvia da qui
 
+# Dopo un push Streamlit Cloud riesegue questo file nuovo ma tiene in memoria i moduli di src/
+# (e online/) vecchi: un nome nuovo importato qui sotto darebbe ImportError (successo il 16/12).
+# Si ricaricano i moduli del progetto cambiati su disco da quando sono stati caricati, prima le
+# dipendenze (ordine inverso di importazione).
+def _ricarica_moduli_cambiati():
+    import importlib
+    import os
+    import time
+    nostri = [(n, m) for n, m in list(sys.modules.items())
+              if n.split(".")[0] in ("src", "online") and getattr(m, "__file__", None)]
+    for nome, modulo in reversed(nostri):
+        try:
+            # senza il segno (caricato prima di questo codice): età ignota, si ricarica una volta
+            if os.path.getmtime(modulo.__file__) > getattr(modulo, "_caricato_il", 0):
+                importlib.reload(modulo)
+                modulo._caricato_il = time.time()
+        except Exception:
+            pass   # mai bloccare l'app per questo
+
+
+_ricarica_moduli_cambiati()
+
+
 from src.agenti import dati_agenti, eccezioni_da, percentuali_da, ripartizione_da  # noqa: E402
 
 DATI_JSON = "online/dati.json"
