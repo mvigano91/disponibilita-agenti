@@ -34,6 +34,9 @@ from src.agenti import dati_agenti, eccezioni_da, percentuali_da  # noqa: E402
 
 DATI_JSON = "online/dati.json"
 PERCENTUALI_JSON = "online/percentuali_agenti.json"
+# I contatti (nomi e telefoni dei colleghi) stanno nel repo privato, non qui: questo file va nel
+# repo PUBBLICO. Si cambiano in online/contatti_agenti.json, senza ripubblicare l'app.
+CONTATTI_JSON = "online/contatti_agenti.json"
 MODELLO = RADICE / "templates" / "pagina.html"
 LOGO = RADICE / "templates" / "logo.png"
 SEGNAPOSTO = "/*__DATI__*/null"   # lo stesso di src/pagina.py
@@ -99,6 +102,10 @@ if not dati:
     st.stop()
 
 pagina = dati_agenti(dati, percentuali_da(file_pct), CFG, eccezioni=eccezioni_da(file_pct))
+try:   # senza contatti la pagina funziona lo stesso
+    pagina["contatti"] = (leggi(CONTATTI_JSON) or {}).get("contatti", [])
+except Exception:
+    pagina["contatti"] = []
 modello = MODELLO.read_text(encoding="utf-8")
 if LOGO.exists():  # logo incorporato: la pagina resta un unico file autonomo
     modello = modello.replace("__LOGO__", "data:image/png;base64," + base64.b64encode(LOGO.read_bytes()).decode())

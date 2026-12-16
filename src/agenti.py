@@ -13,9 +13,9 @@ Per ora senza dettaglio tipo/imballo (se un giorno lo si vuole: dati_agenti(...,
 che ripartisce il totale sulle righe positive).
 
 Il calcolo si fa qui, sul server: nella pagina degli agenti arrivano solo i numeri già
-ridotti, per città (Ravenna, Oristano, Savona; conti deposito esclusi). Mai le quantità vere,
-i magazzini, la merce in arrivo, il venduto o lo storico: tutto ciò che sta nella pagina è
-leggibile dal browser.
+ridotti, per città (Ravenna, Oristano, Savona; conti deposito esclusi) e, nelle città con più
+magazzini (Ravenna), per magazzino (dal 16/12). Mai le quantità vere, la merce in arrivo, il
+venduto o lo storico: tutto ciò che sta nella pagina è leggibile dal browser.
 """
 import json
 from datetime import datetime
@@ -167,61 +167,90 @@ def oltre_il_disponibile(dati, cfg, eccezioni):
 
 def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None):
     """Dati per la pagina degli agenti, dal formato di src.pagina.prepara_dati (online/dati.json).
-    dettaglio=False (scelta del 04/12): una riga per prodotto e città, senza tipo e imballo;
-    con True le righe tipo/imballo, per quando si deciderà di mostrarle."""
+    dettaglio=False (scelta del 04/12): senza tipo e imballo; con True le righe tipo/imballo,
+    per quando si deciderà di mostrarle.
+    Nelle città con più magazzini (Ravenna) il totale della città si ripartisce sui magazzini
+    in proporzione al loro disponibile positivo (richiesta del 16/12: dettaglio per magazzino
+    quando l'agente sceglie Ravenna); la riga ha allora c = colonna del magazzino. Nelle città
+    con un solo magazzino c = città, e il nome del magazzino non arriva alla pagina."""
     zone = citta(cfg)
     eccezioni = eccezioni or {}
+    etichette = {c["id"]: c["label"] for c in dati.get("colonne", [])}
+    magazzini = {}   # città -> colonne dei magazzini, nell'ordine dei dati
+    for r in dati["righe"]:
+        if r["z"] in zone and r["c"] not in magazzini.setdefault(r["z"], []):
+            magazzini[r["z"]].append(r["c"])
+    ordine_col = {c["id"]: n for n, c in enumerate(dati.get("colonne", []))}
+    for z in magazzini:
+        magazzini[z].sort(key=lambda c: ordine_col.get(c, len(ordine_col)))
+    multi = {z for z, cc in magazzini.items() if len(cc) > 1}
+
     somme, ordine = {}, {}
     for r in dati["righe"]:
         if r["z"] not in zone or (percentuali.get(r["p"], 0) <= 0 and r["p"] not in eccezioni):
             continue
-        chiave = (r["p"], r["t"], r["i"], r["z"])
+        chiave = (r["p"], r["t"] if dettaglio else "", r["i"] if dettaglio else "", r["c"], r["z"])
         somme[chiave] = somme.get(chiave, 0.0) + r["disp"]
         ordine[chiave] = min(ordine.get(chiave, r["k"]), r["k"])
 
     # Per prodotto e città il totale agenti è la percentuale del NETTO (prudente: un tipo/imballo
-    # venduto oltre la giacenza riduce anche gli altri), o l'eccezione scritta a mano.
+    # o un magazzino venduto oltre la giacenza riduce anche gli altri), o l'eccezione scritta a mano.
     per_citta = {}
-    for (p, t, i, z), v in somme.items():
-        per_citta.setdefault((p, z), []).append(((t, i), v))
+    for (p, t, i, c, z), v in somme.items():
+        per_citta.setdefault((p, z), []).append(((t, i, c), v))
     # un'eccezione vale anche dove oggi non c'è merce (può superare il disponibile)
-    for p, c in eccezioni.items():
-        for z in c:
+    for p, cc in eccezioni.items():
+        for z in cc:
             if z in zone:
                 per_citta.setdefault((p, z), [])
     ordine_prodotto = {p["id"]: n for n, p in enumerate(dati["prodotti"])}
     righe = []
+
+    def aggiungi(p, t, i, c, z, k, disp):
+        col = c if z in multi else z
+        righe.append({"p": p, "t": t, "i": i, "z": z, "k": k, "c": col,
+                      "m": etichette.get(c, c) if z in multi else z, "disp": disp})
+
     for (p, z), voci in per_citta.items():
         netto = sum(v for _, v in voci)
         if z in eccezioni.get(p, {}):
             totale = con_eccezione(eccezioni[p][z])
         else:
             totale = ridotto(netto, percentuali.get(p, 0))
-        positive = [(ti, v) for ti, v in voci if v > 0]
-        base = sum(v for _, v in positive)
         if totale <= 0:
             continue
-        primo = min((ordine[(p, t, i, z)] for (t, i), _ in voci), default=ordine_prodotto.get(p, 0))
-        if not dettaglio or base <= 0:   # senza righe positive (eccezione): una riga sola
-            righe.append({"p": p, "t": "", "i": "", "z": z, "k": primo, "c": z, "m": z, "disp": totale})
+        positive = [(tic, v) for tic, v in voci if v > 0]
+        base = sum(v for _, v in positive)
+        primo = min((ordine[(p, *tic, z)] for tic, _ in voci), default=ordine_prodotto.get(p, 0))
+        if base <= 0:   # nessuna riga positiva (eccezione): una riga sola, non ripartita
+            righe.append({"p": p, "t": "", "i": "", "z": z, "k": primo, "c": z,
+                          "m": "Non ripartito" if z in multi else z, "disp": totale})
             continue
         # il totale si ripartisce sulle righe positive; le negative non compaiono
-        quote = [(ti, round(v / base * totale, 1)) for ti, v in positive]
+        quote = [(tic, round(v / base * totale, 1)) for tic, v in positive]
         # l'arrotondamento non deve spostare il totale: la differenza va sulla riga più grande
         scarto = round(totale - sum(q for _, q in quote), 1)
         if scarto:
             n = max(range(len(quote)), key=lambda j: quote[j][1])
             quote[n] = (quote[n][0], round(quote[n][1] + scarto, 1))
-        for (t, i), disp in quote:
+        for (t, i, c), disp in quote:
             if disp > 0:
-                righe.append({"p": p, "t": t, "i": i, "z": z, "k": ordine[(p, t, i, z)],
-                              "c": z, "m": z, "disp": disp})
+                aggiungi(p, t, i, c, z, ordine[(p, t, i, c, z)], disp)
     con_righe = {r["p"] for r in righe}
+    colonne_magazzini = []
+    for z in zone:
+        if z in multi:
+            usate = {r["c"] for r in righe if r["z"] == z}
+            colonne_magazzini += [{"id": c, "label": etichette.get(c, c), "zona": z}
+                                  for c in magazzini[z] if c in usate]
+            if z in usate:   # eccezioni senza merce: colonna "Non ripartito"
+                colonne_magazzini.append({"id": z, "label": "Non ripartito", "zona": z})
     return {
         "generato": dati["generato"],
         "data": dati["data"],
         "zone": zone,
         "colonne": [{"id": z, "label": z, "zona": z} for z in zone],
+        "colonne_magazzini": colonne_magazzini,
         "prodotti": [{"id": p["id"], "nome": p["nome"]} for p in dati["prodotti"] if p["id"] in con_righe],
         "righe": righe,
         "storico": [],
