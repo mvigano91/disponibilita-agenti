@@ -28,7 +28,9 @@ RADICE = Path(__file__).resolve().parent.parent
 PERCENTUALI = RADICE / "online" / "percentuali_agenti.json"
 PERCENTUALI_REPO = "online/percentuali_agenti.json"   # lo stesso file, come percorso nel repo GitHub
 ROMA = ZoneInfo("Europe/Rome")
-STORICO_MAX = 100   # salvataggi precedenti tenuti nel file
+# Salvataggi precedenti tenuti nel file: tutti (dal 16/12), perché servono a ricostruire giorno per
+# giorno cosa hanno visto gli agenti (storico_mostrato). Pochi byte per salvataggio.
+STORICO_MAX = None
 
 
 def leggi_file_percentuali():
@@ -47,6 +49,28 @@ def percentuali_da(file):
 def eccezioni_da(file):
     """{id prodotto: {città: ton scritte a mano}} dal contenuto del file (dict)."""
     return {p: {z: float(v) for z, v in c.items()} for p, c in (file or {}).get("eccezioni", {}).items()}
+
+
+def ripartizione_da(file):
+    """{id prodotto: {colonna magazzino: percentuale}} dal contenuto del file (dict): come si divide
+    tra i magazzini il totale di una città con più magazzini (Ravenna), deciso a mano nel popup.
+    Senza: in proporzione al disponibile vero di ciascun magazzino."""
+    return {p: {m: float(v) for m, v in c.items()} for p, c in (file or {}).get("ripartizione", {}).items()}
+
+
+def pulisci_ripartizione(ripartizione):
+    """Solo le ripartizioni valide: percentuali >= 0 che sommano 100 (le altre si scartano)."""
+    pulite = {}
+    for p in sorted(ripartizione or {}):
+        c = {m: _numero(max(float(v), 0.0)) for m, v in sorted(ripartizione[p].items()) if v is not None}
+        c = {m: v for m, v in c.items() if v > 0}
+        if c and abs(sum(c.values()) - 100) < 0.05:
+            pulite[p] = c
+    return pulite
+
+
+def leggi_ripartizione():
+    return ripartizione_da(leggi_file_percentuali())
 
 
 def leggi_percentuali():
@@ -73,18 +97,21 @@ def pulisci_eccezioni(eccezioni):
     return pulite
 
 
-def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None):
-    """Contenuto del file da salvare: percentuali maggiori di 0 ed eccezioni, chi le ha salvate e
+def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None, ripartizione=None):
+    """Contenuto del file da salvare: percentuali maggiori di 0, eccezioni e ripartizioni, chi le ha salvate e
     lo storico dei salvataggi (il più recente per primo), a cui si aggiunge `precedente`."""
     pulite = {p: _numero(v) for p, v in sorted(percentuali.items()) if v and float(v) > 0}
     storico = []
     if precedente and precedente.get("aggiornato"):
-        voce = {k: precedente[k] for k in ("aggiornato", "da", "percentuali", "eccezioni") if precedente.get(k)}
+        voce = {k: precedente[k] for k in ("aggiornato", "da", "percentuali", "eccezioni", "ripartizione")
+                if precedente.get(k)}
         voce.setdefault("percentuali", {})
         storico = [voce, *precedente.get("storico", [])][:STORICO_MAX]
     contenuto = {"percentuali": pulite}
     if pulisci_eccezioni(eccezioni):
         contenuto["eccezioni"] = pulisci_eccezioni(eccezioni)
+    if pulisci_ripartizione(ripartizione):
+        contenuto["ripartizione"] = pulisci_ripartizione(ripartizione)
     contenuto["aggiornato"] = datetime.now(ROMA).strftime("%d/%m/%Y alle %H:%M")
     if autore:
         contenuto["da"] = autore
@@ -96,7 +123,11 @@ def _t(v):
     return f"{float(v):,.1f}".rstrip("0").rstrip(".") + " t"
 
 
-def differenze(nuova, vecchia, nomi=None):
+def _quote(c, etichette):
+    return " · ".join(f"{etichette.get(m, m)} {float(v):g}%" for m, v in c.items())
+
+
+def differenze(nuova, vecchia, nomi=None, etichette=None):
     """Cosa è cambiato da `vecchia` a `nuova` (due versioni del file: percentuali + eccezioni),
     in frasi brevi per lo storico. Con vecchia=None: la prima configurazione, per intero."""
     nomi = nomi or {}
@@ -120,6 +151,16 @@ def differenze(nuova, vecchia, nomi=None):
                 righe.append(f"{nome(p)} {z}: tolto il valore a mano ({_t(a)}), torna alla percentuale")
             else:
                 righe.append(f"{nome(p)} {z}: a mano {_t(a)} → {_t(b)}")
+    etichette = etichette or {}
+    nr, vr = nuova.get("ripartizione") or {}, (vecchia or {}).get("ripartizione") or {}
+    for p in sorted(set(nr) | set(vr), key=nome):
+        a, b = vr.get(p), nr.get(p)
+        if a == b:
+            continue
+        if b is None:
+            righe.append(f"{nome(p)}: tolta la ripartizione tra i magazzini, torna in proporzione al disponibile")
+        else:
+            righe.append(f"{nome(p)}: ripartizione tra i magazzini {_quote(b, etichette)}")
     return righe
 
 
@@ -165,16 +206,119 @@ def oltre_il_disponibile(dati, cfg, eccezioni):
     return {p for p, c in eccezioni.items() for z, v in c.items() if v > max(netti.get((p, z), 0.0), 0.0) + 0.05}
 
 
-def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None):
+def _parti(totale, pesi):
+    """[(chiave, quota)] di `totale` in proporzione ai pesi (> 0), a un decimale, quote a zero
+    tolte. L'arrotondamento non deve spostare il totale: la differenza va sulla quota più grande."""
+    base = sum(v for _, v in pesi)
+    if base <= 0:
+        return []
+    quote = [(k, round(v / base * totale, 1)) for k, v in pesi]
+    scarto = round(totale - sum(q for _, q in quote), 1)
+    if scarto:
+        n = max(range(len(quote)), key=lambda j: quote[j][1])
+        quote[n] = (quote[n][0], round(quote[n][1] + scarto, 1))
+    return [(k, q) for k, q in quote if q > 0]
+
+
+def magazzini_citta(dati, cfg):
+    """{città: [(colonna, etichetta)]} delle città degli agenti con più magazzini (Ravenna),
+    nell'ordine della pagina interna."""
+    zone = set(citta(cfg))
+    per = {}
+    for c in dati.get("colonne", []):
+        if c.get("zona") in zone:
+            per.setdefault(c["zona"], []).append((c["id"], c["label"]))
+    return {z: cc for z, cc in per.items() if len(cc) > 1}
+
+
+def netti_per_magazzino(dati, cfg):
+    """{(id prodotto, colonna magazzino): disponibile vero netto}, città degli agenti."""
+    zone = set(citta(cfg))
+    netti = {}
+    for r in dati["righe"]:
+        if r["z"] in zone:
+            netti[(r["p"], r["c"])] = netti.get((r["p"], r["c"]), 0.0) + r["disp"]
+    return netti
+
+
+def _quando(testo):
+    """"14/12/2026 alle 10:20" → datetime (None se illeggibile)."""
+    try:
+        return datetime.strptime(testo, "%d/%m/%Y alle %H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+# Da quando gli agenti vedono Ravenna divisa per magazzino (prima solo il totale della città)
+DIVISIONE_MAGAZZINI_DAL = "2026-12-16"
+
+
+def storico_mostrato(dati, file, cfg, prodotto=None):
+    """Giorno per giorno: disponibile vero e quanto hanno visto gli agenti, per porto e, nelle
+    città con più magazzini (Ravenna), anche per magazzino.
+    [{"d": "2026-12-14", "p": prodotto, "z": città, "c": None | colonna magazzino,
+      "vero": t, "mostrato": t | None}]   (c=None: la riga della città intera)
+    Il vero è lo storico della pagina (netto, foglio di quel giorno); il mostrato si ricostruisce
+    con le impostazioni salvate in vigore a fine giornata (percentuale, valore a mano, divisione
+    tra i magazzini), con lo stesso calcolo dell'app agenti: è ciò che vedevano, giorno per giorno.
+    None prima del primo salvataggio (l'app agenti non c'era) e, per i magazzini, prima di
+    DIVISIONE_MAGAZZINI_DAL (gli agenti vedevano solo la città)."""
+    versioni = []
+    for v in [file or {}, *(file or {}).get("storico", [])]:
+        q = _quando(v.get("aggiornato"))
+        if q:
+            versioni.append((q, percentuali_da(v), eccezioni_da(v), ripartizione_da(v)))
+    versioni.sort(key=lambda x: x[0])
+    zone = set(citta(cfg))
+
+    def in_vigore(d):
+        fine = datetime.strptime(d, "%Y-%m-%d").replace(hour=23, minute=59)
+        valide = [v for v in versioni if v[0] <= fine]
+        return valide[-1] if valide else None
+
+    per_mag = {}   # (d, p, z) -> [(colonna, vero)]
+    for s in dati.get("storico_magazzini", []):
+        if s["z"] in zone and prodotto in (None, s["p"]):
+            per_mag.setdefault((s["d"], s["p"], s["z"]), []).append((s["c"], s["v"]))
+    serie = []
+    for s in dati.get("storico", []):
+        if s["z"] not in zone or prodotto not in (None, s["p"]):
+            continue
+        d, p, z = s["d"], s["p"], s["z"]
+        imp = in_vigore(d)
+        mostrato = None
+        if imp:
+            _, pct, ecc, _ = imp
+            mostrato = (con_eccezione(ecc[p][z]) if z in ecc.get(p, {}) else ridotto(s["v"], pct.get(p, 0)))
+        serie.append({"d": d, "p": p, "z": z, "c": None, "vero": round(s["v"], 1), "mostrato": mostrato})
+        mags = per_mag.get((d, p, z), [])
+        if not mags:
+            continue
+        quote = {}
+        if mostrato is not None and d >= DIVISIONE_MAGAZZINI_DAL:
+            mano = {m: q for m, q in imp[3].get(p, {}).items() if m in {c for c, _ in mags}}
+            pesi = list(mano.items()) if mano else [(c, v) for c, v in mags if v > 0]
+            quote = dict(_parti(mostrato, pesi))
+        for c, v in mags:
+            serie.append({"d": d, "p": p, "z": z, "c": c, "vero": round(v, 1),
+                          "mostrato": (quote.get(c, 0.0) if mostrato is not None and d >= DIVISIONE_MAGAZZINI_DAL
+                                       else None)})
+    return sorted(serie, key=lambda x: (x["p"], x["d"], x["z"], x["c"] or ""))
+
+
+def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None, ripartizione=None):
     """Dati per la pagina degli agenti, dal formato di src.pagina.prepara_dati (online/dati.json).
     dettaglio=False (scelta del 04/12): senza tipo e imballo; con True le righe tipo/imballo,
     per quando si deciderà di mostrarle.
     Nelle città con più magazzini (Ravenna) il totale della città si ripartisce sui magazzini
     in proporzione al loro disponibile positivo (richiesta del 16/12: dettaglio per magazzino
-    quando l'agente sceglie Ravenna); la riga ha allora c = colonna del magazzino. Nelle città
+    quando l'agente sceglie Ravenna), oppure con le percentuali per magazzino decise a mano nel
+    popup (`ripartizione`, anche verso un magazzino oggi vuoto: segnalato, non impedito); la riga
+    ha allora c = colonna del magazzino. Nelle città
     con un solo magazzino c = città, e il nome del magazzino non arriva alla pagina."""
     zone = citta(cfg)
     eccezioni = eccezioni or {}
+    ripartizione = ripartizione or {}
     etichette = {c["id"]: c["label"] for c in dati.get("colonne", [])}
     magazzini = {}   # città -> colonne dei magazzini, nell'ordine dei dati
     for r in dati["righe"]:
@@ -219,6 +363,19 @@ def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None):
             totale = ridotto(netto, percentuali.get(p, 0))
         if totale <= 0:
             continue
+        quote_mano = {m: q for m, q in ripartizione.get(p, {}).items() if m in magazzini.get(z, [])}
+        if z in multi and quote_mano:
+            # prima tra i magazzini con le percentuali decise a mano, poi (con il dettaglio) sulle
+            # righe tipo/imballo positive di ciascun magazzino
+            primo = min((ordine[(p, *tic, z)] for tic, _ in voci), default=ordine_prodotto.get(p, 0))
+            for m, q in _parti(totale, [(m, q) for m, q in quote_mano.items() if q > 0]):
+                pos = [((t, i), v) for (t, i, c), v in voci if c == m and v > 0]
+                if not dettaglio or not pos:
+                    aggiungi(p, "", "", m, z, primo, q)
+                    continue
+                for (t, i), disp in _parti(q, pos):
+                    aggiungi(p, t, i, m, z, ordine[(p, t, i, m, z)], disp)
+            continue
         positive = [(tic, v) for tic, v in voci if v > 0]
         base = sum(v for _, v in positive)
         primo = min((ordine[(p, *tic, z)] for tic, _ in voci), default=ordine_prodotto.get(p, 0))
@@ -227,15 +384,8 @@ def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None):
                           "m": "Non ripartito" if z in multi else z, "disp": totale})
             continue
         # il totale si ripartisce sulle righe positive; le negative non compaiono
-        quote = [(tic, round(v / base * totale, 1)) for tic, v in positive]
-        # l'arrotondamento non deve spostare il totale: la differenza va sulla riga più grande
-        scarto = round(totale - sum(q for _, q in quote), 1)
-        if scarto:
-            n = max(range(len(quote)), key=lambda j: quote[j][1])
-            quote[n] = (quote[n][0], round(quote[n][1] + scarto, 1))
-        for (t, i, c), disp in quote:
-            if disp > 0:
-                aggiungi(p, t, i, c, z, ordine[(p, t, i, c, z)], disp)
+        for (t, i, c), disp in _parti(totale, positive):
+            aggiungi(p, t, i, c, z, ordine[(p, t, i, c, z)], disp)
     con_righe = {r["p"] for r in righe}
     colonne_magazzini = []
     for z in zone:

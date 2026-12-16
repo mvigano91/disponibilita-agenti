@@ -30,7 +30,7 @@ QUI = Path(__file__).resolve().parent
 RADICE = QUI.parent
 sys.path.insert(0, str(RADICE))  # per importare src/ anche quando si avvia da qui
 
-from src.agenti import dati_agenti, eccezioni_da, percentuali_da  # noqa: E402
+from src.agenti import dati_agenti, eccezioni_da, percentuali_da, ripartizione_da  # noqa: E402
 
 DATI_JSON = "online/dati.json"
 PERCENTUALI_JSON = "online/percentuali_agenti.json"
@@ -101,7 +101,8 @@ if not dati:
     st.error("Nessun dato disponibile al momento.")
     st.stop()
 
-pagina = dati_agenti(dati, percentuali_da(file_pct), CFG, eccezioni=eccezioni_da(file_pct))
+pagina = dati_agenti(dati, percentuali_da(file_pct), CFG, eccezioni=eccezioni_da(file_pct),
+                     ripartizione=ripartizione_da(file_pct))
 try:   # senza contatti la pagina funziona lo stesso
     pagina["contatti"] = (leggi(CONTATTI_JSON) or {}).get("contatti", [])
 except Exception:
