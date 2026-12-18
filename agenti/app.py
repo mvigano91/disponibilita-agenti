@@ -53,7 +53,7 @@ def _ricarica_moduli_cambiati():
 _ricarica_moduli_cambiati()
 
 
-from src.agenti import dati_agenti, eccezioni_da, percentuali_da, ripartizione_da  # noqa: E402
+from src.agenti import dati_agenti, eccezioni_da, nascosti_da, percentuali_da, ripartizione_da  # noqa: E402
 
 DATI_JSON = "online/dati.json"
 PERCENTUALI_JSON = "online/percentuali_agenti.json"
@@ -125,7 +125,7 @@ if not dati:
     st.stop()
 
 pagina = dati_agenti(dati, percentuali_da(file_pct), CFG, eccezioni=eccezioni_da(file_pct),
-                     ripartizione=ripartizione_da(file_pct))
+                     ripartizione=ripartizione_da(file_pct), nascosti=nascosti_da(file_pct))
 try:   # senza contatti la pagina funziona lo stesso
     pagina["contatti"] = (leggi(CONTATTI_JSON) or {}).get("contatti", [])
 except Exception:

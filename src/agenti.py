@@ -58,6 +58,16 @@ def ripartizione_da(file):
     return {p: {m: float(v) for m, v in c.items()} for p, c in (file or {}).get("ripartizione", {}).items()}
 
 
+def nascosti_da(file):
+    """{id prodotto} nascosti agli agenti con il tick "Nascondi" (richiesta del 18/12): non compaiono
+    qualunque sia la percentuale, che resta salvata e torna valida togliendo il tick."""
+    return set((file or {}).get("nascosti", []))
+
+
+def leggi_nascosti():
+    return nascosti_da(leggi_file_percentuali())
+
+
 def pulisci_ripartizione(ripartizione):
     """Solo le ripartizioni valide: percentuali >= 0 che sommano 100 (le altre si scartano)."""
     pulite = {}
@@ -97,13 +107,13 @@ def pulisci_eccezioni(eccezioni):
     return pulite
 
 
-def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None, ripartizione=None):
+def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None, ripartizione=None, nascosti=None):
     """Contenuto del file da salvare: percentuali maggiori di 0, eccezioni e ripartizioni, chi le ha salvate e
     lo storico dei salvataggi (il più recente per primo), a cui si aggiunge `precedente`."""
     pulite = {p: _numero(v) for p, v in sorted(percentuali.items()) if v and float(v) > 0}
     storico = []
     if precedente and precedente.get("aggiornato"):
-        voce = {k: precedente[k] for k in ("aggiornato", "da", "percentuali", "eccezioni", "ripartizione")
+        voce = {k: precedente[k] for k in ("aggiornato", "da", "percentuali", "eccezioni", "ripartizione", "nascosti")
                 if precedente.get(k)}
         voce.setdefault("percentuali", {})
         storico = [voce, *precedente.get("storico", [])][:STORICO_MAX]
@@ -112,6 +122,8 @@ def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None,
         contenuto["eccezioni"] = pulisci_eccezioni(eccezioni)
     if pulisci_ripartizione(ripartizione):
         contenuto["ripartizione"] = pulisci_ripartizione(ripartizione)
+    if nascosti:
+        contenuto["nascosti"] = sorted(nascosti)
     contenuto["aggiornato"] = datetime.now(ROMA).strftime("%d/%m/%Y alle %H:%M")
     if autore:
         contenuto["da"] = autore
@@ -161,6 +173,9 @@ def differenze(nuova, vecchia, nomi=None, etichette=None):
             righe.append(f"{nome(p)}: tolta la ripartizione tra i magazzini, torna in proporzione al disponibile")
         else:
             righe.append(f"{nome(p)}: ripartizione tra i magazzini {_quote(b, etichette)}")
+    nn, vn = set(nuova.get("nascosti") or []), set((vecchia or {}).get("nascosti") or [])
+    for p in sorted(nn ^ vn, key=nome):
+        righe.append(f"{nome(p)}: nascosto agli agenti" if p in nn else f"{nome(p)}: di nuovo visibile agli agenti")
     return righe
 
 
@@ -267,7 +282,9 @@ def storico_mostrato(dati, file, cfg, prodotto=None):
     for v in [file or {}, *(file or {}).get("storico", [])]:
         q = _quando(v.get("aggiornato"))
         if q:
-            versioni.append((q, percentuali_da(v), eccezioni_da(v), ripartizione_da(v)))
+            nasc = nascosti_da(v)
+            versioni.append((q, {p: x for p, x in percentuali_da(v).items() if p not in nasc},
+                             {p: c for p, c in eccezioni_da(v).items() if p not in nasc}, ripartizione_da(v)))
     versioni.sort(key=lambda x: x[0])
     zone = set(citta(cfg))
 
@@ -306,7 +323,7 @@ def storico_mostrato(dati, file, cfg, prodotto=None):
     return sorted(serie, key=lambda x: (x["p"], x["d"], x["z"], x["c"] or ""))
 
 
-def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None, ripartizione=None):
+def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None, ripartizione=None, nascosti=None):
     """Dati per la pagina degli agenti, dal formato di src.pagina.prepara_dati (online/dati.json).
     dettaglio=False (scelta del 04/12): senza tipo e imballo; con True le righe tipo/imballo,
     per quando si deciderà di mostrarle.
@@ -317,7 +334,9 @@ def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None, riparti
     ha allora c = colonna del magazzino. Nelle città
     con un solo magazzino c = città, e il nome del magazzino non arriva alla pagina."""
     zone = citta(cfg)
-    eccezioni = eccezioni or {}
+    nascosti = set(nascosti or ())   # tick "Nascondi": come 0% e senza valori a mano
+    percentuali = {p: v for p, v in percentuali.items() if p not in nascosti}
+    eccezioni = {p: c for p, c in (eccezioni or {}).items() if p not in nascosti}
     ripartizione = ripartizione or {}
     etichette = {c["id"]: c["label"] for c in dati.get("colonne", [])}
     magazzini = {}   # città -> colonne dei magazzini, nell'ordine dei dati
