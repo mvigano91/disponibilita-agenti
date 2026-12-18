@@ -69,9 +69,13 @@ def leggi_nascosti():
 
 
 def non_vendita_da(file):
-    """{id prodotto} "non in vendita" (tick del 18/12): agli agenti il prodotto compare, ma in grigio
-    chiaro, barrato e con la scritta "non in vendita" (c'è, ma non lo si vuole vendere)."""
-    return set((file or {}).get("non_in_vendita", []))
+    """{id prodotto: {città}} "non in vendita" in quella città (pulsante "Non disp." nel popup, 18/12):
+    agli agenti la cella compare, ma grigio chiaro, barrata e con ⛔ (c'è, ma lì non la si vuole
+    vendere). Nel file: {"non_in_vendita": {"DAP": ["Oristano"]}}."""
+    nv = (file or {}).get("non_in_vendita") or {}
+    if not isinstance(nv, dict):   # formato per prodotto, provato e scartato il 18/12
+        return {}
+    return {p: set(c) for p, c in nv.items() if c}
 
 
 def leggi_non_vendita():
@@ -136,8 +140,9 @@ def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None,
         contenuto["ripartizione"] = pulisci_ripartizione(ripartizione)
     if nascosti:
         contenuto["nascosti"] = sorted(nascosti)
-    if non_vendita:
-        contenuto["non_in_vendita"] = sorted(non_vendita)
+    nv = {p: sorted(c) for p, c in sorted((non_vendita or {}).items()) if c}
+    if nv:
+        contenuto["non_in_vendita"] = nv
     contenuto["aggiornato"] = datetime.now(ROMA).strftime("%d/%m/%Y alle %H:%M")
     if autore:
         contenuto["da"] = autore
@@ -154,7 +159,8 @@ def unisci(base, mia, loro):
     Restituisce (percentuali, eccezioni, ripartizione, nascosti, non in vendita)."""
     def parti(f):
         return [{p: v for p, v in percentuali_da(f).items() if v > 0}, eccezioni_da(f), ripartizione_da(f),
-                {p: True for p in nascosti_da(f)}, {p: True for p in non_vendita_da(f)}]
+                {p: True for p in nascosti_da(f)},
+                {p: tuple(sorted(c)) for p, c in non_vendita_da(f).items()}]
     risultato = []
     for b, m, l in zip(parti(base), parti(mia), parti(loro)):
         r = dict(l)
@@ -166,7 +172,7 @@ def unisci(base, mia, loro):
                     r.pop(p, None)
         risultato.append(r)
     pct, ecc, rip, nasc, nv = risultato
-    return pct, ecc, rip, set(nasc), set(nv)
+    return pct, ecc, rip, set(nasc), {p: set(c) for p, c in nv.items()}
 
 
 def _t(v):
@@ -214,9 +220,11 @@ def differenze(nuova, vecchia, nomi=None, etichette=None):
     nn, vn = set(nuova.get("nascosti") or []), set((vecchia or {}).get("nascosti") or [])
     for p in sorted(nn ^ vn, key=nome):
         righe.append(f"{nome(p)}: nascosto agli agenti" if p in nn else f"{nome(p)}: di nuovo visibile agli agenti")
-    nv, vv = set(nuova.get("non_in_vendita") or []), set((vecchia or {}).get("non_in_vendita") or [])
-    for p in sorted(nv ^ vv, key=nome):
-        righe.append(f"{nome(p)}: non in vendita (agli agenti barrato)" if p in nv else f"{nome(p)}: di nuovo in vendita")
+    nv, vv = non_vendita_da(nuova), non_vendita_da(vecchia)
+    for p in sorted(set(nv) | set(vv), key=nome):
+        for z in sorted(nv.get(p, set()) ^ vv.get(p, set())):
+            righe.append(f"{nome(p)} {z}: non in vendita (agli agenti barrato)" if z in nv.get(p, set())
+                         else f"{nome(p)} {z}: di nuovo in vendita")
     return righe
 
 
@@ -462,8 +470,9 @@ def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None, riparti
         "zone": zone,
         "colonne": [{"id": z, "label": z, "zona": z} for z in zone],
         "colonne_magazzini": colonne_magazzini,
-        # "nv": non in vendita, la pagina lo mostra grigio e barrato
-        "prodotti": [{"id": p["id"], "nome": p["nome"], **({"nv": True} if p["id"] in (non_vendita or ()) else {})}
+        # "nv": città dove il prodotto non è in vendita, la pagina le mostra grige e barrate
+        "prodotti": [{"id": p["id"], "nome": p["nome"],
+                      **({"nv": nv} if (nv := [z for z in zone if z in (non_vendita or {}).get(p["id"], ())]) else {})}
                      for p in dati["prodotti"] if p["id"] in con_righe],
         "righe": righe,
         "storico": [],

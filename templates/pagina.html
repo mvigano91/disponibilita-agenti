@@ -168,13 +168,13 @@ svg text { fill: var(--muted); font-size: 11px; }
   .lista td.zero { color: var(--muted); }
   .mini-lista { display: block; }
 }
-/* pagina agenti: prodotto "non in vendita" (c'è ma non si vende): grigio chiaro e barrato, con la scritta */
-tr.riga.nv td, .mini.nv h3, .mini.nv dl { color: #c2b8b3; text-decoration: line-through; font-weight: 400; }
-.nv-tag { display: inline-block; text-decoration: none; margin-left: 8px; padding: 1px 7px; border: 1px solid #d6ccc7;
-          border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: #9c918c; vertical-align: 1px; }
+/* pagina agenti: prodotto "non in vendita" in una città (c'è ma lì non si vende): cella grigio chiaro, barrata, con ⛔ */
+table.disp td.nv, .mini dd.nv, .mini dt.nv { color: #c2b8b3; text-decoration: line-through; }
+.nv-ico { display: inline-block; text-decoration: none; font-size: 10px; margin-right: 5px; vertical-align: 1px; opacity: .8; }
+.nv-legenda { margin: 8px 4px 0; font-size: 12px; color: #8a7f7a; }
+.nv-legenda .nv-ico { margin-right: 4px; }
 @media (prefers-color-scheme: dark) {
-  tr.riga.nv td, .mini.nv h3, .mini.nv dl { color: #6f6561; }
-  .nv-tag { color: #8d827d; border-color: #4a413e; }
+  table.disp td.nv, .mini dd.nv, .mini dt.nv { color: #6f6561; }
 }
 </style>
 </head>
@@ -234,9 +234,10 @@ const num = (v, dec) => {
 };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const NOME = Object.fromEntries(DATI.prodotti.map(p => [p.id, p.nome]));
-// pagina agenti: prodotti "non in vendita" (c'è, ma non si vende): grigio chiaro, barrato, con la scritta
-const NON_VENDITA = new Set(DATI.prodotti.filter(p => p.nv).map(p => p.id));
-const etichettaNv = p => NON_VENDITA.has(p) ? '<span class="nv-tag">non in vendita</span>' : "";
+// pagina agenti: prodotto "non in vendita" in una città (c'è, ma lì non si vende): cella grigio chiaro, barrata, con ⛔
+const NON_VENDITA = Object.fromEntries(DATI.prodotti.filter(p => p.nv).map(p => [p.id, new Set(p.nv)]));
+const nvIn = (p, zona) => !!(p && NON_VENDITA[p] && NON_VENDITA[p].has(zona));
+const ICONA_NV = '<span class="nv-ico" aria-hidden="true">⛔</span>';
 const ORD = Object.fromEntries(DATI.prodotti.map((p, i) => [p.id, i]));
 const COLORI = ["--z1", "--z2", "--z3", "--z4"];
 
@@ -365,10 +366,10 @@ function vistaDisponibile() {
   const cercati = termini().length > 0;
   const prodotti = DATI.prodotti.map(p => p.id).filter(p => perProd.has(p) || (cercati && nomeCorrisponde(p)));
   const somma = (rr, col) => rr.filter(r => colDi(r) === col).reduce((s, r) => s + r.disp, 0);
-  const cella = (v, c, dec) => {
-    const r = Math.abs(v) < 0.05 ? 0 : v;
-    const cls = [inizio.has(c.id) ? "inizio" : "", r < 0 ? "neg" : r === 0 ? "zero" : ""].join(" ").trim();
-    return `<td class="${cls}">${(dec ? fmt1 : fmt0).format(r)}</td>`;
+  const cella = (v, c, dec, p) => {
+    const r = Math.abs(v) < 0.05 ? 0 : v, nv = nvIn(p, c.zona);
+    const cls = [inizio.has(c.id) ? "inizio" : "", r < 0 ? "neg" : r === 0 ? "zero" : "", nv ? "nv" : ""].join(" ").trim();
+    return `<td class="${cls}"${nv ? ` title="Non in vendita a ${esc(c.zona)}"` : ""}>${nv ? ICONA_NV : ""}${(dec ? fmt1 : fmt0).format(r)}</td>`;
   };
   const totale = (v, dec) => {
     const r = Math.abs(v) < 0.05 ? 0 : v;
@@ -380,7 +381,7 @@ function vistaDisponibile() {
     const rr = perProd.get(p) || [];
     const tot = rr.reduce((s, r) => s + r.disp, 0);
     if (!cercati && !rr.some(r => Math.abs(r.disp) >= 0.05)) continue;
-    righe += `<tr class="riga${stato.dettaglio ? " con-det" : ""}${NON_VENDITA.has(p) ? " nv" : ""}"><td class="prod">${esc(NOME[p])}${etichettaNv(p)}</td>${cols.map(c => cella(somma(rr, c.id), c)).join("")}${totale(tot)}</tr>`;
+    righe += `<tr class="riga${stato.dettaglio ? " con-det" : ""}"><td class="prod">${esc(NOME[p])}</td>${cols.map(c => cella(somma(rr, c.id), c, false, p)).join("")}${totale(tot)}</tr>`;
     let dep = "", miniDet = "";
     if (stato.dettaglio) {
       const chiavi = [...new Set([...rr].sort((a, b) => a.k - b.k).map(r => r.t + "\u0001" + r.i))];
@@ -389,7 +390,7 @@ function vistaDisponibile() {
         const sub = rr.filter(r => r.t === t && r.i === i);
         if (sub.every(r => Math.abs(r.disp) < 0.05)) continue;
         const subTot = sub.reduce((s, r) => s + r.disp, 0);
-        righe += `<tr class="det"><td>${esc(t)} · ${esc(i)}</td>${cols.map(c => cella(somma(sub, c.id), c, true)).join("")}${totale(subTot, true)}</tr>`;
+        righe += `<tr class="det"><td>${esc(t)} · ${esc(i)}</td>${cols.map(c => cella(somma(sub, c.id), c, true, p)).join("")}${totale(subTot, true)}</tr>`;
         // stessa riga per la scheda del telefono: totale + in piccolo dove si trova
         const dove = cols.map(c => [c.label, somma(sub, c.id)]).filter(([, v]) => Math.abs(v) >= 0.05)
           .map(([l, v]) => `${esc(l)} ${fmt1.format(v)}`).join(" · ");
@@ -407,8 +408,8 @@ function vistaDisponibile() {
       }
     }
     const voci = cols.map(c => [c, somma(rr, c.id)]).filter(([, v]) => Math.abs(v) >= 0.05);
-    mini += `<div class="mini${NON_VENDITA.has(p) ? " nv" : ""}"><h3><span class="mini-nome">${esc(NOME[p])}${etichettaNv(p)}</span><span>${fmt0.format(Math.abs(tot) < 0.05 ? 0 : tot)} t</span></h3>` +
-      (voci.length ? `<dl>${voci.map(([c, v]) => `<dt><small style="--zc:${coloreZona(c.zona)}"></small>${esc(c.label)}</dt><dd${v < 0 ? ' class="neg"' : ""}>${fmt0.format(v)}</dd>`).join("")}${dep ? `<div class="det">${dep}</div>` : ""}</dl>` : "") +
+    mini += `<div class="mini"><h3><span class="mini-nome">${esc(NOME[p])}</span><span>${fmt0.format(Math.abs(tot) < 0.05 ? 0 : tot)} t</span></h3>` +
+      (voci.length ? `<dl>${voci.map(([c, v]) => `<dt${nvIn(p, c.zona) ? ' class="nv"' : ""}><small style="--zc:${coloreZona(c.zona)}"></small>${esc(c.label)}</dt><dd class="${[v < 0 ? "neg" : "", nvIn(p, c.zona) ? "nv" : ""].join(" ").trim()}">${nvIn(p, c.zona) ? ICONA_NV : ""}${fmt0.format(v)}</dd>`).join("")}${dep ? `<div class="det">${dep}</div>` : ""}</dl>` : "") +
       (miniDet ? `<div class="mini-dettaglio">${miniDet}</div>` : "") + `</div>`;
   }
   if (!righe) return `<div class="vuoto">Nessun prodotto con questi filtri.</div>`;
@@ -418,7 +419,9 @@ function vistaDisponibile() {
   const testa1 = `<tr><th${rs} class="prod-h">PRODOTTO</th>${gruppi.map(g => `<th class="zona${soloZone ? " inizio" : ""}" colspan="${g.cols.length}" style="--zc:${coloreZona(g.zona)}">${esc(g.zona.toUpperCase())}</th>`).join("")}<th${rs} class="tot-h">TOTALE</th></tr>`;
   const testa2 = soloZone ? "" : `<tr>${cols.map(c => `<th${inizio.has(c.id) ? ' class="inizio"' : ""} title="${esc(c.dettaglio ? c.dettaglio.join(", ") : c.zona)}">${esc(c.label)}</th>`).join("")}</tr>`;
   const colg = DATI.agenti ? `<colgroup><col>${cols.map(() => '<col class="num">').join("")}<col class="num"></colgroup>` : "";
-  return `<div class="card tabella-disp"><table class="disp${DATI.agenti ? " agenti" : ""}">${colg}<thead>${testa1}${testa2}</thead><tbody>${righe}</tbody></table></div><div class="mini-lista">${mini}</div>`;
+  // legenda solo se c'è almeno una città non in vendita tra i prodotti mostrati
+  const legenda = prodotti.some(p => NON_VENDITA[p]) ? '<p class="nv-legenda">' + ICONA_NV + ' barrato: il prodotto c\'è, ma in quella città non è in vendita</p>' : "";
+  return `<div class="card tabella-disp"><table class="disp${DATI.agenti ? " agenti" : ""}">${colg}<thead>${testa1}${testa2}</thead><tbody>${righe}</tbody></table></div><div class="mini-lista">${mini}</div>${legenda}`;
 }
 
 // --- viste a elenco -----------------------------------------------------------------------
