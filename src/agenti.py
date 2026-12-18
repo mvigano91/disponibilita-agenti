@@ -131,6 +131,30 @@ def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None,
     return json.dumps(contenuto, ensure_ascii=False, indent=2) + "\n"
 
 
+def unisci(base, mia, loro):
+    """Due salvataggi partiti dalla stessa versione `base` (file come dict): `mia` (quello che si
+    sta salvando) e `loro` (salvato nel frattempo da un altro, già nel file). Si parte da `loro` e si
+    rimettono solo le cose che `mia` ha cambiato rispetto a `base`, prodotto per prodotto, per
+    percentuale, valori a mano, ripartizione e nascosti: così nessuno dei due perde le sue modifiche
+    (se tutti e due hanno cambiato la stessa cosa vale `mia`, l'ultimo salvataggio).
+    Restituisce (percentuali, eccezioni, ripartizione, nascosti)."""
+    def parti(f):
+        return [{p: v for p, v in percentuali_da(f).items() if v > 0}, eccezioni_da(f), ripartizione_da(f),
+                {p: True for p in nascosti_da(f)}]
+    risultato = []
+    for b, m, l in zip(parti(base), parti(mia), parti(loro)):
+        r = dict(l)
+        for p in set(b) | set(m):
+            if m.get(p) != b.get(p):
+                if p in m:
+                    r[p] = m[p]
+                else:
+                    r.pop(p, None)
+        risultato.append(r)
+    pct, ecc, rip, nasc = risultato
+    return pct, ecc, rip, set(nasc)
+
+
 def _t(v):
     return f"{float(v):,.1f}".rstrip("0").rstrip(".") + " t"
 
