@@ -168,6 +168,14 @@ svg text { fill: var(--muted); font-size: 11px; }
   .lista td.zero { color: var(--muted); }
   .mini-lista { display: block; }
 }
+/* pagina agenti: prodotto "non in vendita" (c'è ma non si vende): grigio chiaro e barrato, con la scritta */
+tr.riga.nv td, .mini.nv h3, .mini.nv dl { color: #c2b8b3; text-decoration: line-through; font-weight: 400; }
+.nv-tag { display: inline-block; text-decoration: none; margin-left: 8px; padding: 1px 7px; border: 1px solid #d6ccc7;
+          border-radius: 999px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: #9c918c; vertical-align: 1px; }
+@media (prefers-color-scheme: dark) {
+  tr.riga.nv td, .mini.nv h3, .mini.nv dl { color: #6f6561; }
+  .nv-tag { color: #8d827d; border-color: #4a413e; }
+}
 </style>
 </head>
 <body>
@@ -226,6 +234,9 @@ const num = (v, dec) => {
 };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const NOME = Object.fromEntries(DATI.prodotti.map(p => [p.id, p.nome]));
+// pagina agenti: prodotti "non in vendita" (c'è, ma non si vende): grigio chiaro, barrato, con la scritta
+const NON_VENDITA = new Set(DATI.prodotti.filter(p => p.nv).map(p => p.id));
+const etichettaNv = p => NON_VENDITA.has(p) ? '<span class="nv-tag">non in vendita</span>' : "";
 const ORD = Object.fromEntries(DATI.prodotti.map((p, i) => [p.id, i]));
 const COLORI = ["--z1", "--z2", "--z3", "--z4"];
 
@@ -369,7 +380,7 @@ function vistaDisponibile() {
     const rr = perProd.get(p) || [];
     const tot = rr.reduce((s, r) => s + r.disp, 0);
     if (!cercati && !rr.some(r => Math.abs(r.disp) >= 0.05)) continue;
-    righe += `<tr class="riga${stato.dettaglio ? " con-det" : ""}"><td class="prod">${esc(NOME[p])}</td>${cols.map(c => cella(somma(rr, c.id), c)).join("")}${totale(tot)}</tr>`;
+    righe += `<tr class="riga${stato.dettaglio ? " con-det" : ""}${NON_VENDITA.has(p) ? " nv" : ""}"><td class="prod">${esc(NOME[p])}${etichettaNv(p)}</td>${cols.map(c => cella(somma(rr, c.id), c)).join("")}${totale(tot)}</tr>`;
     let dep = "", miniDet = "";
     if (stato.dettaglio) {
       const chiavi = [...new Set([...rr].sort((a, b) => a.k - b.k).map(r => r.t + "\u0001" + r.i))];
@@ -396,7 +407,7 @@ function vistaDisponibile() {
       }
     }
     const voci = cols.map(c => [c, somma(rr, c.id)]).filter(([, v]) => Math.abs(v) >= 0.05);
-    mini += `<div class="mini"><h3>${esc(NOME[p])}<span>${fmt0.format(Math.abs(tot) < 0.05 ? 0 : tot)} t</span></h3>` +
+    mini += `<div class="mini${NON_VENDITA.has(p) ? " nv" : ""}"><h3><span class="mini-nome">${esc(NOME[p])}${etichettaNv(p)}</span><span>${fmt0.format(Math.abs(tot) < 0.05 ? 0 : tot)} t</span></h3>` +
       (voci.length ? `<dl>${voci.map(([c, v]) => `<dt><small style="--zc:${coloreZona(c.zona)}"></small>${esc(c.label)}</dt><dd${v < 0 ? ' class="neg"' : ""}>${fmt0.format(v)}</dd>`).join("")}${dep ? `<div class="det">${dep}</div>` : ""}</dl>` : "") +
       (miniDet ? `<div class="mini-dettaglio">${miniDet}</div>` : "") + `</div>`;
   }

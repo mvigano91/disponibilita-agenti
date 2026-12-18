@@ -68,6 +68,16 @@ def leggi_nascosti():
     return nascosti_da(leggi_file_percentuali())
 
 
+def non_vendita_da(file):
+    """{id prodotto} "non in vendita" (tick del 18/12): agli agenti il prodotto compare, ma in grigio
+    chiaro, barrato e con la scritta "non in vendita" (c'è, ma non lo si vuole vendere)."""
+    return set((file or {}).get("non_in_vendita", []))
+
+
+def leggi_non_vendita():
+    return non_vendita_da(leggi_file_percentuali())
+
+
 def pulisci_ripartizione(ripartizione):
     """Solo le ripartizioni valide: percentuali >= 0 che sommano 100 (le altre si scartano)."""
     pulite = {}
@@ -107,13 +117,15 @@ def pulisci_eccezioni(eccezioni):
     return pulite
 
 
-def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None, ripartizione=None, nascosti=None):
+def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None, ripartizione=None, nascosti=None,
+                      non_vendita=None):
     """Contenuto del file da salvare: percentuali maggiori di 0, eccezioni e ripartizioni, chi le ha salvate e
     lo storico dei salvataggi (il più recente per primo), a cui si aggiunge `precedente`."""
     pulite = {p: _numero(v) for p, v in sorted(percentuali.items()) if v and float(v) > 0}
     storico = []
     if precedente and precedente.get("aggiornato"):
-        voce = {k: precedente[k] for k in ("aggiornato", "da", "percentuali", "eccezioni", "ripartizione", "nascosti")
+        voce = {k: precedente[k] for k in ("aggiornato", "da", "percentuali", "eccezioni", "ripartizione", "nascosti",
+                                       "non_in_vendita")
                 if precedente.get(k)}
         voce.setdefault("percentuali", {})
         storico = [voce, *precedente.get("storico", [])][:STORICO_MAX]
@@ -124,6 +136,8 @@ def testo_percentuali(percentuali, precedente=None, autore=None, eccezioni=None,
         contenuto["ripartizione"] = pulisci_ripartizione(ripartizione)
     if nascosti:
         contenuto["nascosti"] = sorted(nascosti)
+    if non_vendita:
+        contenuto["non_in_vendita"] = sorted(non_vendita)
     contenuto["aggiornato"] = datetime.now(ROMA).strftime("%d/%m/%Y alle %H:%M")
     if autore:
         contenuto["da"] = autore
@@ -137,10 +151,10 @@ def unisci(base, mia, loro):
     rimettono solo le cose che `mia` ha cambiato rispetto a `base`, prodotto per prodotto, per
     percentuale, valori a mano, ripartizione e nascosti: così nessuno dei due perde le sue modifiche
     (se tutti e due hanno cambiato la stessa cosa vale `mia`, l'ultimo salvataggio).
-    Restituisce (percentuali, eccezioni, ripartizione, nascosti)."""
+    Restituisce (percentuali, eccezioni, ripartizione, nascosti, non in vendita)."""
     def parti(f):
         return [{p: v for p, v in percentuali_da(f).items() if v > 0}, eccezioni_da(f), ripartizione_da(f),
-                {p: True for p in nascosti_da(f)}]
+                {p: True for p in nascosti_da(f)}, {p: True for p in non_vendita_da(f)}]
     risultato = []
     for b, m, l in zip(parti(base), parti(mia), parti(loro)):
         r = dict(l)
@@ -151,8 +165,8 @@ def unisci(base, mia, loro):
                 else:
                     r.pop(p, None)
         risultato.append(r)
-    pct, ecc, rip, nasc = risultato
-    return pct, ecc, rip, set(nasc)
+    pct, ecc, rip, nasc, nv = risultato
+    return pct, ecc, rip, set(nasc), set(nv)
 
 
 def _t(v):
@@ -200,6 +214,9 @@ def differenze(nuova, vecchia, nomi=None, etichette=None):
     nn, vn = set(nuova.get("nascosti") or []), set((vecchia or {}).get("nascosti") or [])
     for p in sorted(nn ^ vn, key=nome):
         righe.append(f"{nome(p)}: nascosto agli agenti" if p in nn else f"{nome(p)}: di nuovo visibile agli agenti")
+    nv, vv = set(nuova.get("non_in_vendita") or []), set((vecchia or {}).get("non_in_vendita") or [])
+    for p in sorted(nv ^ vv, key=nome):
+        righe.append(f"{nome(p)}: non in vendita (agli agenti barrato)" if p in nv else f"{nome(p)}: di nuovo in vendita")
     return righe
 
 
@@ -347,7 +364,8 @@ def storico_mostrato(dati, file, cfg, prodotto=None):
     return sorted(serie, key=lambda x: (x["p"], x["d"], x["z"], x["c"] or ""))
 
 
-def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None, ripartizione=None, nascosti=None):
+def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None, ripartizione=None, nascosti=None,
+                non_vendita=None):
     """Dati per la pagina degli agenti, dal formato di src.pagina.prepara_dati (online/dati.json).
     dettaglio=False (scelta del 04/12): senza tipo e imballo; con True le righe tipo/imballo,
     per quando si deciderà di mostrarle.
@@ -444,7 +462,9 @@ def dati_agenti(dati, percentuali, cfg, dettaglio=False, eccezioni=None, riparti
         "zone": zone,
         "colonne": [{"id": z, "label": z, "zona": z} for z in zone],
         "colonne_magazzini": colonne_magazzini,
-        "prodotti": [{"id": p["id"], "nome": p["nome"]} for p in dati["prodotti"] if p["id"] in con_righe],
+        # "nv": non in vendita, la pagina lo mostra grigio e barrato
+        "prodotti": [{"id": p["id"], "nome": p["nome"], **({"nv": True} if p["id"] in (non_vendita or ()) else {})}
+                     for p in dati["prodotti"] if p["id"] in con_righe],
         "righe": righe,
         "storico": [],
         "agenti": True,
