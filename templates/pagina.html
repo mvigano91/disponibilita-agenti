@@ -369,7 +369,7 @@ function vistaDisponibile() {
   const cella = (v, c, dec, p) => {
     const r = Math.abs(v) < 0.05 ? 0 : v, nv = nvIn(p, c.zona);
     const cls = [inizio.has(c.id) ? "inizio" : "", r < 0 ? "neg" : r === 0 ? "zero" : "", nv ? "nv" : ""].join(" ").trim();
-    return `<td class="${cls}"${nv ? ` title="Non in vendita a ${esc(c.zona)}"` : ""}>${nv ? ICONA_NV : ""}${(dec ? fmt1 : fmt0).format(r)}</td>`;
+    return `<td class="${cls}"${nv ? ` title="Non vendibile a ${esc(c.zona)}"` : ""}>${nv ? ICONA_NV : ""}${(dec ? fmt1 : fmt0).format(r)}</td>`;
   };
   const totale = (v, dec) => {
     const r = Math.abs(v) < 0.05 ? 0 : v;
@@ -420,7 +420,7 @@ function vistaDisponibile() {
   const testa2 = soloZone ? "" : `<tr>${cols.map(c => `<th${inizio.has(c.id) ? ' class="inizio"' : ""} title="${esc(c.dettaglio ? c.dettaglio.join(", ") : c.zona)}">${esc(c.label)}</th>`).join("")}</tr>`;
   const colg = DATI.agenti ? `<colgroup><col>${cols.map(() => '<col class="num">').join("")}<col class="num"></colgroup>` : "";
   // legenda solo se c'è almeno una città non in vendita tra i prodotti mostrati
-  const legenda = prodotti.some(p => NON_VENDITA[p]) ? '<p class="nv-legenda">' + ICONA_NV + ' barrato: il prodotto c\'è, ma in quella città non è in vendita</p>' : "";
+  const legenda = prodotti.some(p => NON_VENDITA[p]) ? '<p class="nv-legenda">' + ICONA_NV + ' non vendibile</p>' : "";
   return `<div class="card tabella-disp"><table class="disp${DATI.agenti ? " agenti" : ""}">${colg}<thead>${testa1}${testa2}</thead><tbody>${righe}</tbody></table></div><div class="mini-lista">${mini}</div>${legenda}`;
 }
 
